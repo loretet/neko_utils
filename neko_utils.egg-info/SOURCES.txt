@@ -9,3 +9,4 @@ neko_utils.egg-info/SOURCES.txt
 neko_utils.egg-info/dependency_links.txt
 neko_utils.egg-info/requires.txt
 neko_utils.egg-info/top_level.txt
+tests/test_csv_tools.py

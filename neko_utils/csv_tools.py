@@ -4,6 +4,14 @@ import pandas as pd
 import xarray as xr
 import neko_utils as nk
 
+def _second_moment(a, b, ds, fluid_stat):
+    """Returns <a'b'>, looked up as "ab" or "ba" in ds first, then in fluid_stat."""
+    for data in (ds, fluid_stat):
+        for name in (a + b, b + a):
+            if name in data:
+                return data[name]
+    raise KeyError(f"Second-order moment of {a} and {b} not found.")
+
 def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=False):
     """
     Converts csv Neko file into xarray DataSet.
@@ -107,13 +115,14 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
                 else:
                     ds[var] -= ds[var[0]] * ds[var[1]]
             elif len(var) == 3:
-                if var[0] != "s":
-                    if var[1] != "s":
-                        ds[var] -= fluid_stat[var[0]] * fluid_stat[var[1]] * ds[var[2]]
-                    else:
-                        ds[var] -= fluid_stat[var[0]] * ds[var[1]] * ds[var[2]]
-                else:
-                    ds[var] -= ds[var[0]] * ds[var[1]] * ds[var[2]]
+                # <a'b'c'> = <abc> - A<b'c'> - B<a'c'> - C<a'b'> - ABC
+                # (capitals are means; second order is already central here)
+                a, b, c = var
+                A, B, C = [ds["s"] if x == "s" else fluid_stat[x] for x in var]
+                ab = _second_moment(a, b, ds, fluid_stat)
+                ac = _second_moment(a, c, ds, fluid_stat)
+                bc = _second_moment(b, c, ds, fluid_stat)
+                ds[var] -= A * bc + B * ac + C * ab + A * B * C
             elif len(var) == 4:
                 ds[var] -= ds[var[0]] ** 4
 
