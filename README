@@ -11,6 +11,9 @@ In particular, it provides tools to:
 Usage:
 - if one wants to convert a 'basic' 1D csv Neko statistics file to xarray using "y" as letter to indicate the height:
 ds = csv_to_xr(/path/to/csv, basic=True, height="y")
+- SGS statistics (fluid_sgs_stats and scalar_sgs_stats csv files):
+sgs = csv_to_xr(/path/to/fluid_sgs_stats0.csv, type="fluid_sgs")
+sgs_s = csv_to_xr(/path/to/scalar_sgs_stats_temperature0.csv, type="scalar_sgs")
 - if one wants to open a Neko field file:
 ds = nek_dataset(path = f"path/to/case/field0.f000{n}",
                  ref = f"path/to/ref/field0.f00000")

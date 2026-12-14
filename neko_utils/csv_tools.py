@@ -13,12 +13,20 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
         basic (bool) = if True, the function assumes the csv file has the "basic"
                        variables from Neko documentation
         height (str) = name of the vertical coordinate in the xarray DataSet to create
-        type (str) = "fluid" or "scalar" depending on the type of csv file
+        type (str) = "fluid", "scalar", "fluid_sgs" or "scalar_sgs" depending on
+                     the type of csv file. "basic" is ignored for the SGS types
         fluid_csv (str) = path to the corresponding fluid csv file when type="scalar" to import velocity/pressure
         save (bool) = if True, saves the xarray DataSet to a netCDF file
          
     Output: xarray DataSet with the time (time) and height (z) as coordinates.
             Higher order statistics have the mean component removed.
+            All variables have shape (time, height).
+
+    SGS variables are returned as written by Neko (SI units, K for temperature):
+        fluid_sgs:  nut [m2/s], uu_sgs ... vw_sgs = <2 nut S_ij> [m2/s2]
+        scalar_sgs: alphat [m2/s], alphatdsdx/y/z = <alphat ds/dx_i> [K m/s]
+    Note the sign: the SGS stress and SGS scalar flux are MINUS these values,
+    e.g. total uw = ds.uw - sgs.uw_sgs and total ws = ds.ws - sgs.alphatdsdz
 
     Usage: ds = csv_to_xr(/path/to/csv, basic=True, height="z")
     """
@@ -53,10 +61,22 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
                 "sdwdx", "sdwdy", "sdwdz",
                 "ess", "eus", "evs", "ews"
             ]
+    elif type=="fluid_sgs":
+        vars = ["nut", "uu_sgs", "vv_sgs", "ww_sgs", "uv_sgs", "uw_sgs", "vw_sgs"]
+    elif type=="scalar_sgs":
+        vars = ["alphat", "alphatdsdx", "alphatdsdy", "alphatdsdz"]
+    else:
+        raise ValueError(f"Unknown type '{type}'.")
 
 
     col_names = ['time', height] + [var for var in vars]
     
+    # pandas silently shifts the columns if the number of names does not match
+    n_columns = pd.read_csv(path, header=None, nrows=1).shape[1]
+    if n_columns != len(col_names):
+        raise ValueError(f"{path} has {n_columns} columns, but type='{type}', "
+                         f"basic={basic} expects {len(col_names)}.")
+
     # Explicitly define header behavior to prevent data loss
     df = pd.read_csv(path, header=None, names=col_names) 
 
@@ -65,6 +85,12 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
 
     # "Pivot"
     ds = df.groupby(['time', height]).mean().to_xarray()
+
+    # SGS statistics are used as they are: there is no mean to remove
+    if type in ("fluid_sgs", "scalar_sgs"):
+        if save:
+            ds.to_netcdf(path.replace('.csv', '.nc'))
+        return ds
 
     if type == "fluid":
         fluid_stat = ds

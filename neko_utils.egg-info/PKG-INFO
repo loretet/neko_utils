@@ -1,5 +1,5 @@
 Metadata-Version: 2.1
-Name: neko-utils
+Name: neko_utils
 Version: 0.1.0
 Summary: Utilities for working with Neko datasets using xarray
 Author: L. L. Donati & L. Huusko

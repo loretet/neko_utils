@@ -1,0 +1,112 @@
+diff --git a/README b/README
+index fe99052..2d58f46 100644
+--- a/README
++++ b/README
+@@ -11,6 +11,9 @@ In particular, it provides tools to:
+ Usage:
+ - if one wants to convert a 'basic' 1D csv Neko statistics file to xarray using "y" as letter to indicate the height:
+ ds = csv_to_xr(/path/to/csv, basic=True, height="y")
++- SGS statistics (fluid_sgs_stats and scalar_sgs_stats csv files):
++sgs = csv_to_xr(/path/to/fluid_sgs_stats0.csv, type="fluid_sgs")
++sgs_s = csv_to_xr(/path/to/scalar_sgs_stats_temperature0.csv, type="scalar_sgs")
+ - if one wants to open a Neko field file:
+ ds = nek_dataset(path = f"path/to/case/field0.f000{n}",
+                  ref = f"path/to/ref/field0.f00000")
+diff --git a/neko_utils/csv_tools.py b/neko_utils/csv_tools.py
+index 4f08522..2d2b868 100644
+--- a/neko_utils/csv_tools.py
++++ b/neko_utils/csv_tools.py
+@@ -13,12 +13,20 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
+         basic (bool) = if True, the function assumes the csv file has the "basic"
+                        variables from Neko documentation
+         height (str) = name of the vertical coordinate in the xarray DataSet to create
+-        type (str) = "fluid" or "scalar" depending on the type of csv file
++        type (str) = "fluid", "scalar", "fluid_sgs" or "scalar_sgs" depending on
++                     the type of csv file. "basic" is ignored for the SGS types
+         fluid_csv (str) = path to the corresponding fluid csv file when type="scalar" to import velocity/pressure
+         save (bool) = if True, saves the xarray DataSet to a netCDF file
+          
+     Output: xarray DataSet with the time (time) and height (z) as coordinates.
+             Higher order statistics have the mean component removed.
++            All variables have shape (time, height).
++
++    SGS variables are returned as written by Neko (SI units, K for temperature):
++        fluid_sgs:  nut [m2/s], uu_sgs ... vw_sgs = <2 nut S_ij> [m2/s2]
++        scalar_sgs: alphat [m2/s], alphatdsdx/y/z = <alphat ds/dx_i> [K m/s]
++    Note the sign: the SGS stress and SGS scalar flux are MINUS these values,
++    e.g. total uw = ds.uw - sgs.uw_sgs and total ws = ds.ws - sgs.alphatdsdz
+ 
+     Usage: ds = csv_to_xr(/path/to/csv, basic=True, height="z")
+     """
+@@ -53,10 +61,22 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
+                 "sdwdx", "sdwdy", "sdwdz",
+                 "ess", "eus", "evs", "ews"
+             ]
++    elif type=="fluid_sgs":
++        vars = ["nut", "uu_sgs", "vv_sgs", "ww_sgs", "uv_sgs", "uw_sgs", "vw_sgs"]
++    elif type=="scalar_sgs":
++        vars = ["alphat", "alphatdsdx", "alphatdsdy", "alphatdsdz"]
++    else:
++        raise ValueError(f"Unknown type '{type}'.")
+ 
+ 
+     col_names = ['time', height] + [var for var in vars]
+     
++    # pandas silently shifts the columns if the number of names does not match
++    n_columns = pd.read_csv(path, header=None, nrows=1).shape[1]
++    if n_columns != len(col_names):
++        raise ValueError(f"{path} has {n_columns} columns, but type='{type}', "
++                         f"basic={basic} expects {len(col_names)}.")
++
+     # Explicitly define header behavior to prevent data loss
+     df = pd.read_csv(path, header=None, names=col_names) 
+ 
+@@ -66,6 +86,12 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
+     # "Pivot"
+     ds = df.groupby(['time', height]).mean().to_xarray()
+ 
++    # SGS statistics are used as they are: there is no mean to remove
++    if type in ("fluid_sgs", "scalar_sgs"):
++        if save:
++            ds.to_netcdf(path.replace('.csv', '.nc'))
++        return ds
++
+     if type == "fluid":
+         fluid_stat = ds
+     elif type == "scalar":
+diff --git a/tests/test_csv_tools.py b/tests/test_csv_tools.py
+new file mode 100644
+index 0000000..7b28039
+--- /dev/null
++++ b/tests/test_csv_tools.py
+@@ -0,0 +1,30 @@
++"""Sanity checks for the SGS statistics reader. Run with: pytest tests"""
++import numpy as np
++import pytest
++
++from neko_utils import csv_to_xr
++
++
++def write_csv(path, n_stats):
++    """Two times, two heights. Statistic number i has the value i + time."""
++    rows = [[t, z] + [i + t for i in range(1, n_stats + 1)]
++            for t in (10.0, 20.0) for z in (0.0, 5.0)]
++    np.savetxt(path, rows, delimiter=",")
++    return str(path)
++
++
++@pytest.mark.parametrize("type, names", [
++    ("fluid_sgs", ["nut", "uu_sgs", "vv_sgs", "ww_sgs", "uv_sgs", "uw_sgs", "vw_sgs"]),
++    ("scalar_sgs", ["alphat", "alphatdsdx", "alphatdsdy", "alphatdsdz"]),
++])
++def test_sgs_columns_are_read_in_order_and_unchanged(tmp_path, type, names):
++    ds = csv_to_xr(write_csv(tmp_path / "a.csv", len(names)), type=type)
++    assert list(ds.data_vars) == names
++    assert dict(ds.sizes) == {"time": 2, "z": 2}
++    for i, name in enumerate(names, start=1):
++        np.testing.assert_allclose(ds[name].sel(time=20.0), i + 20.0)
++
++
++def test_wrong_number_of_columns_raises(tmp_path):
++    with pytest.raises(ValueError, match="columns"):
++        csv_to_xr(write_csv(tmp_path / "a.csv", 7), type="scalar_sgs")
