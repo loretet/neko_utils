@@ -1,0 +1,45 @@
+diff --git a/neko_utils/csv_tools.py b/neko_utils/csv_tools.py
+index f527bea..c660adc 100644
+--- a/neko_utils/csv_tools.py
++++ b/neko_utils/csv_tools.py
+@@ -24,6 +24,7 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
+         type (str) = "fluid", "scalar", "fluid_sgs" or "scalar_sgs" depending on
+                      the type of csv file. "basic" is ignored for the SGS types
+         fluid_csv (str) = path to the corresponding fluid csv file when type="scalar" to import velocity/pressure
++                          (its "basic" setting is detected automatically and can differ from the scalar file)
+         save (bool) = if True, saves the xarray DataSet to a netCDF file
+          
+     Output: xarray DataSet with the time (time) and height (z) as coordinates.
+@@ -105,7 +106,10 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
+     elif type == "scalar":
+         if fluid_csv is None:
+             raise TypeError("For scalar csv files, please provide the corresponding fluid csv file path.")
+-        fluid_stat = nk.csv_to_xr(fluid_csv, type="fluid", basic=basic, height=height)
++        # The fluid file may have a different set of stats than the scalar one,
++        # so its "basic" is inferred from the number of columns (13 or 46)
++        fluid_is_basic = pd.read_csv(fluid_csv, header=None, nrows=1).shape[1] <= 13
++        fluid_stat = nk.csv_to_xr(fluid_csv, type="fluid", basic=fluid_is_basic, height=height)
+ 
+     for var in vars:  # vars with gradients and e_ij are not treated
+         if len(var) > 1 and "d" not in var and "e" not in var:
+diff --git a/tests/test_csv_tools.py b/tests/test_csv_tools.py
+index 50f19cd..18756fe 100644
+--- a/tests/test_csv_tools.py
++++ b/tests/test_csv_tools.py
+@@ -70,3 +70,16 @@ def test_second_and_third_order_are_central_moments(tmp_path):
+                     [samples[x] - samples[x].mean() for x in name], axis=0))
+                 np.testing.assert_allclose(ds[name], expected, rtol=1e-8,
+                                            err_msg=name)
++
++
++def test_scalar_full_with_fluid_basic_matches_fluid_full(tmp_path):
++    rng = np.random.default_rng(seed=2)
++    samples = {x: m + rng.gamma(2.0, size=500) for x, m in
++               [("p", 1.0), ("u", 8.0), ("v", -2.0), ("w", 0.5), ("s", 3.0)]}
++    fluid_full = write_raw_moments(tmp_path / "ff.csv", FLUID_NAMES, samples)
++    fluid_basic = write_raw_moments(tmp_path / "fb.csv", FLUID_NAMES[:11], samples)
++    scalar = write_raw_moments(tmp_path / "s.csv", SCALAR_NAMES, samples)
++    a = csv_to_xr(scalar, type="scalar", basic=False, fluid_csv=fluid_full)
++    b = csv_to_xr(scalar, type="scalar", basic=False, fluid_csv=fluid_basic)
++    for name in a.data_vars:
++        np.testing.assert_allclose(b[name], a[name], err_msg=name)

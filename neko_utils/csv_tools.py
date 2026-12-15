@@ -24,6 +24,7 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
         type (str) = "fluid", "scalar", "fluid_sgs" or "scalar_sgs" depending on
                      the type of csv file. "basic" is ignored for the SGS types
         fluid_csv (str) = path to the corresponding fluid csv file when type="scalar" to import velocity/pressure
+                          (its "basic" setting is detected automatically and can differ from the scalar file)
         save (bool) = if True, saves the xarray DataSet to a netCDF file
          
     Output: xarray DataSet with the time (time) and height (z) as coordinates.
@@ -105,7 +106,10 @@ def csv_to_xr(path, type="fluid", basic=True, height="z",fluid_csv=None, save=Fa
     elif type == "scalar":
         if fluid_csv is None:
             raise TypeError("For scalar csv files, please provide the corresponding fluid csv file path.")
-        fluid_stat = nk.csv_to_xr(fluid_csv, type="fluid", basic=basic, height=height)
+        # The fluid file may have a different set of stats than the scalar one,
+        # so its "basic" is inferred from the number of columns (13 or 46)
+        fluid_is_basic = pd.read_csv(fluid_csv, header=None, nrows=1).shape[1] <= 13
+        fluid_stat = nk.csv_to_xr(fluid_csv, type="fluid", basic=fluid_is_basic, height=height)
 
     for var in vars:  # vars with gradients and e_ij are not treated
         if len(var) > 1 and "d" not in var and "e" not in var:

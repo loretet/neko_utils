@@ -70,3 +70,16 @@ def test_second_and_third_order_are_central_moments(tmp_path):
                     [samples[x] - samples[x].mean() for x in name], axis=0))
                 np.testing.assert_allclose(ds[name], expected, rtol=1e-8,
                                            err_msg=name)
+
+
+def test_scalar_full_with_fluid_basic_matches_fluid_full(tmp_path):
+    rng = np.random.default_rng(seed=2)
+    samples = {x: m + rng.gamma(2.0, size=500) for x, m in
+               [("p", 1.0), ("u", 8.0), ("v", -2.0), ("w", 0.5), ("s", 3.0)]}
+    fluid_full = write_raw_moments(tmp_path / "ff.csv", FLUID_NAMES, samples)
+    fluid_basic = write_raw_moments(tmp_path / "fb.csv", FLUID_NAMES[:11], samples)
+    scalar = write_raw_moments(tmp_path / "s.csv", SCALAR_NAMES, samples)
+    a = csv_to_xr(scalar, type="scalar", basic=False, fluid_csv=fluid_full)
+    b = csv_to_xr(scalar, type="scalar", basic=False, fluid_csv=fluid_basic)
+    for name in a.data_vars:
+        np.testing.assert_allclose(b[name], a[name], err_msg=name)
